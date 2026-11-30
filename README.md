@@ -5,7 +5,7 @@ A simple Python command-line tool that checks how strong a password is and gives
 ## Run
 
 ```bash
-python passguard.py
+python Passguard.py
 ```
 
 Requires Python 3.6+. No extra packages needed.
