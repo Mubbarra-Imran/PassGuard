@@ -34,3 +34,13 @@ Suggestions to improve your password:
 ## Limitations
 
 PassGuard only checks length and character types. It does not detect common passwords, so `Password1!` is still rated Strong.
+
+
+## Ethical Use and Legal Disclaimer
+
+This project is designed to run locally on your own machine.
+
+Scanning or attacking systems you do not own or have
+written permission to test is illegal.
+
+This project is for educational purposes only.
