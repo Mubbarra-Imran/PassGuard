@@ -1,338 +1,239 @@
+"""
+PassGuard - Password Strength, Pattern and Breach Checker
+Week 3: Have I Been Pwned Pwned Passwords range API.
 
+Privacy: the password is hashed locally. Only the first five characters
+of its SHA-1 hash are sent to the HIBP range endpoint. The password and
+the complete hash are never sent or saved.
+"""
 
-# ==========================================
-# PASSGUARD - PASSWORD STRENGTH CHECKER
-# ==========================================
-
-import getpass
+import hashlib
 import math
 import re
 from pathlib import Path
+from getpass import getpass
+
+import requests
+
+HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/{}"
+REQUEST_TIMEOUT = 10
+COMMON_PASSWORDS_FILE = Path(__file__).with_name("common.txt")
 
 
-# Locate common.txt in the same folder as this file
-COMMON_FILE = Path(__file__).with_name("common.txt")
+def load_common_passwords(file_path=COMMON_PASSWORDS_FILE):
+    """Load common passwords as lowercase strings."""
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            return {line.strip().lower() for line in file if line.strip()}
+    except FileNotFoundError:
+        return set()
 
 
-# ==========================================
-# WEEK 1 - PASSWORD CHECKING FUNCTIONS
-# ==========================================
-
-# Check password length and return a score
-def check_length(pw):
-    if len(pw) >= 12:
-        return 2
-    elif len(pw) >= 8:
-        return 1
-    else:
-        return 0
-
-
-# Check for at least one lowercase letter
-def check_lowercase(pw):
-    return any(c.islower() for c in pw)
-
-
-# Check for at least one uppercase letter
-def check_uppercase(pw):
-    return any(c.isupper() for c in pw)
-
-
-# Check for at least one digit
-def check_digits(pw):
-    return any(c.isdigit() for c in pw)
-
-
-# Check for at least one special symbol
-def check_symbols(pw):
-    return any(
-        not c.isalnum() and not c.isspace()
-        for c in pw
-    )
-
-
-# Calculate the original password score
-def calculate_score(pw):
-    score = check_length(pw)
-
-    if check_lowercase(pw):
-        score += 1
-
-    if check_uppercase(pw):
-        score += 1
-
-    if check_digits(pw):
-        score += 1
-
-    if check_symbols(pw):
-        score += 1
-
-    return score
-
-
-# Classify password strength
-def get_strength(score):
-    if score <= 2:
-        return "Weak"
-    elif score <= 4:
-        return "Medium"
-    else:
-        return "Strong"
-
-
-# ==========================================
-# WEEK 2 - ENTROPY
-# ==========================================
-
-# Calculate estimated password entropy
-def calculate_entropy(pw):
-    if not pw:
-        return 0
+def calculate_entropy(password):
+    """Estimate password entropy in bits using its character pool."""
+    if not password:
+        return 0.0
 
     pool_size = 0
-
-    if check_lowercase(pw):
+    if any(char.islower() for char in password):
         pool_size += 26
-
-    if check_uppercase(pw):
+    if any(char.isupper() for char in password):
         pool_size += 26
-
-    if check_digits(pw):
+    if any(char.isdigit() for char in password):
         pool_size += 10
-
-    if check_symbols(pw):
+    if any(not char.isalnum() for char in password):
         pool_size += 32
 
     if pool_size == 0:
-        return 0
-
-    entropy = len(pw) * math.log2(pool_size)
-
-    return round(entropy, 2)
+        return 0.0
+    return len(password) * math.log2(pool_size)
 
 
-# ==========================================
-# WEEK 2 - COMMON PASSWORD DETECTION
-# ==========================================
-
-# Read common passwords from common.txt
-def load_common_passwords():
-    try:
-        content = COMMON_FILE.read_text(encoding="utf-8")
-
-        common_passwords = [
-            line.strip().lower()
-            for line in content.splitlines()
-            if line.strip()
-            and not line.strip().startswith("#")
-        ]
-
-        return common_passwords
-
-    except FileNotFoundError:
-        print("Warning: common.txt file not found.")
-        return []
-
-
-# Check whether password contains a common word
-def check_common_password(pw):
-    common_passwords = load_common_passwords()
-
-    password = pw.lower()
-
-    for common in common_passwords:
-        if common in password:
-            return True
-
-    return False
-
-
-# ==========================================
-# WEEK 2 - KEYBOARD SEQUENCE DETECTION
-# ==========================================
-
-# Detect predictable keyboard and character sequences
-def check_keyboard_sequence(pw):
-    sequences = [
-        "qwerty",
-        "asdf",
-        "zxcv",
-        "1234",
-        "abcd"
-    ]
-
-    password = pw.lower()
-
-    for sequence in sequences:
-        if sequence in password:
-            return True
-
-    return False
-
-
-# ==========================================
-# WEEK 2 - REPEATED CHARACTER DETECTION
-# ==========================================
-
-# Detect the same character repeated 4 or more times
-def check_repeated_characters(pw):
-    return bool(re.search(r"(.)\1{3,}", pw))
-
-
-# ==========================================
-# WEEK 2 - YEAR PATTERN DETECTION
-# ==========================================
-
-# Detect years between 1900 and 2099
-def check_year_pattern(pw):
-    return bool(re.search(r"(?:19|20)\d{2}", pw))
-
-
-# ==========================================
-# WEEK 2 - PATTERN WARNINGS
-# ==========================================
-
-# Collect all detected password patterns
-def get_pattern_warnings(pw):
+def detect_patterns(password, common_passwords=None):
+    """Return human-readable warnings for common or predictable patterns."""
+    common_passwords = common_passwords or load_common_passwords()
+    lowered = password.lower()
     warnings = []
 
-    if check_common_password(pw):
-        warnings.append("Common password word detected")
+    if lowered in common_passwords:
+        warnings.append("Common password detected.")
 
-    if check_keyboard_sequence(pw):
-        warnings.append("Keyboard or character sequence detected")
+    common_words = ("password", "admin", "welcome", "letmein", "qwerty")
+    if any(word in lowered for word in common_words) and lowered not in common_passwords:
+        warnings.append("Common password word detected.")
 
-    if check_repeated_characters(pw):
-        warnings.append("Repeated character pattern detected")
+    keyboard_sequences = (
+        "qwerty", "asdf", "zxcv", "12345", "23456",
+        "98765", "87654", "qwert", "asdfg",
+    )
+    if any(sequence in lowered for sequence in keyboard_sequences):
+        warnings.append("Keyboard sequence detected.")
 
-    if check_year_pattern(pw):
-        warnings.append("Year pattern detected")
+    if re.search(r"(.)\1{2,}", password):
+        warnings.append("Repeated character pattern detected.")
+
+    if re.search(r"(?:19|20)\d{2}", password):
+        warnings.append("Year pattern detected.")
 
     return warnings
 
 
-# Reduce score when predictable patterns are detected
-def calculate_final_score(pw):
-    original_score = calculate_score(pw)
+def calculate_strength(password, common_passwords=None):
+    """
+    Return a score out of 6 and a strength label.
+    Base points: length (0-2), lowercase, uppercase, digit and symbol (1 each).
+    Predictable patterns reduce the score by one point each.
+    """
+    score = 0
+    if len(password) >= 12:
+        score += 2
+    elif len(password) >= 8:
+        score += 1
 
-    pattern_warnings = get_pattern_warnings(pw)
+    score += int(any(char.islower() for char in password))
+    score += int(any(char.isupper() for char in password))
+    score += int(any(char.isdigit() for char in password))
+    score += int(any(not char.isalnum() for char in password))
 
-    final_score = original_score - len(pattern_warnings)
+    warnings = detect_patterns(password, common_passwords)
+    score = max(0, score - len(warnings))
+    score = min(score, 6)
 
-    # Prevent the score from going below zero
-    return max(0, final_score)
+    if score <= 2:
+        label = "Weak"
+    elif score <= 4:
+        label = "Medium"
+    else:
+        label = "Strong"
 
-
-# ==========================================
-# PASSWORD IMPROVEMENT TIPS
-# ==========================================
-
-# Generate password improvement suggestions
-def get_tips(pw):
-    tips = []
-
-    if len(pw) < 12:
-        tips.append("Use at least 12 characters.")
-
-    if not check_lowercase(pw):
-        tips.append("Add at least one lowercase letter.")
-
-    if not check_uppercase(pw):
-        tips.append("Add at least one uppercase letter.")
-
-    if not check_digits(pw):
-        tips.append("Add at least one number.")
-
-    if not check_symbols(pw):
-        tips.append("Add at least one symbol.")
-
-    if check_common_password(pw):
-        tips.append("Avoid common words or passwords.")
-
-    if check_keyboard_sequence(pw):
-        tips.append("Avoid keyboard or sequential patterns.")
-
-    if check_repeated_characters(pw):
-        tips.append("Avoid repeating the same character 4 or more times.")
-
-    if check_year_pattern(pw):
-        tips.append("Avoid using a year in your password.")
-
-    return tips
+    return score, label, warnings
 
 
-# ==========================================
-# MAIN PROGRAM
-# ==========================================
+def analyze_password(password, common_passwords=None):
+    """Combine Week 2 password checks into one report dictionary."""
+    score, strength, warnings = calculate_strength(password, common_passwords)
+    suggestions = []
+
+    if len(password) < 12:
+        suggestions.append("Use at least 12 characters.")
+    if not any(char.islower() for char in password):
+        suggestions.append("Add lowercase letters.")
+    if not any(char.isupper() for char in password):
+        suggestions.append("Add uppercase letters.")
+    if not any(char.isdigit() for char in password):
+        suggestions.append("Add numbers.")
+    if not any(not char.isalnum() for char in password):
+        suggestions.append("Add symbols.")
+    if warnings:
+        suggestions.append("Avoid common words, keyboard sequences, repeated characters and years.")
+
+    return {
+        "score": score,
+        "strength": strength,
+        "entropy": calculate_entropy(password),
+        "warnings": warnings,
+        "suggestions": suggestions,
+    }
+
+
+def check_password_breach(password, timeout=REQUEST_TIMEOUT):
+    """
+    Check a password using HIBP's k-anonymity range API.
+
+    Returns:
+        {"breached": bool, "count": int, "error": str|None}
+
+    Only the first five SHA-1 hash characters are sent to HIBP.
+    The full hash suffix is compared locally.
+    """
+    if not isinstance(password, str) or not password:
+        return {"breached": False, "count": 0, "error": "Please enter a non-empty password."}
+
+    sha1_hash = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
+    prefix, suffix = sha1_hash[:5], sha1_hash[5:]
+    url = HIBP_RANGE_URL.format(prefix)
+
+    headers = {
+        "Add-Padding": "true",
+        "User-Agent": "PassGuard-Password-Checker",
+    }
+
+    try:
+        response = requests.get(url, headers=headers, timeout=timeout)
+        response.raise_for_status()
+    except requests.exceptions.Timeout:
+        return {
+            "breached": False,
+            "count": 0,
+            "error": "The breach-check service took too long to respond. Please try again.",
+        }
+    except requests.exceptions.RequestException:
+        return {
+            "breached": False,
+            "count": 0,
+            "error": "Could not connect to the breach-check service. Check your internet connection and try again.",
+        }
+
+    for line in response.text.splitlines():
+        if ":" not in line:
+            continue
+        returned_suffix, count_text = line.strip().split(":", 1)
+        if returned_suffix.upper() == suffix:
+            try:
+                count = int(count_text.strip())
+            except ValueError:
+                continue
+            if count > 0:
+                return {"breached": True, "count": count, "error": None}
+
+    return {"breached": False, "count": 0, "error": None}
+
+
+def print_report(password):
+    """Print the strength, entropy, pattern and breach report."""
+    report = analyze_password(password)
+    print("\n========== PASSGUARD SECURITY REPORT ==========")
+    print(f"Strength       : {report['strength']} ({report['score']}/6)")
+    print(f"Estimated entropy: {report['entropy']:.2f} bits")
+
+    if report["warnings"]:
+        print("\nWarnings:")
+        for warning in report["warnings"]:
+            print(f"- {warning}")
+    else:
+        print("\nWarnings       : No common patterns detected.")
+
+    if report["suggestions"]:
+        print("\nSuggestions:")
+        for suggestion in report["suggestions"]:
+            print(f"- {suggestion}")
+
+    print("\nChecking known password breaches...")
+    breach = check_password_breach(password)
+
+    if breach["error"]:
+        print(f"Breach status  : Unable to check. {breach['error']}")
+    elif breach["breached"]:
+        print("Breach status  : BREACHED")
+        print(f"Breach count   : Found {breach['count']:,} times in the HIBP dataset.")
+        print("Recommendation : Do not use this password. Choose a unique password.")
+    else:
+        print("Breach status  : Not found in the HIBP Pwned Passwords dataset.")
+        print("Note           : This does not guarantee that a password is completely safe.")
+
+    print("================================================")
+    print("Privacy note: Your password and complete hash were not sent to HIBP.")
+
 
 def main():
-
-    # Display the PassGuard welcome message
-    print("\n" + "=" * 40)
-    print("       PASSGUARD - PASSWORD CHECKER")
-    print("=" * 40)
-    print("Your typing is hidden for privacy.")
-    print("Press Enter on an empty line to quit.")
-    print()
-
-    # Ask the user to enter a password securely
-    password = getpass.getpass(
-        "Enter a password to check: "
-    )
-
-    # Exit if the user enters an empty password
+    print("PassGuard - Password Strength & Breach Checker")
+    print("Your password is hidden while you type.")
+    password = getpass("Enter a password to check: ")
     if not password:
-        print("No password entered. Exiting PassGuard.")
+        print("No password entered. Exiting.")
         return
-
-    # Calculate original password score
-    original_score = calculate_score(password)
-
-    # Detect password patterns
-    pattern_warnings = get_pattern_warnings(password)
-
-    # Reduce score according to detected patterns
-    score = max(
-        0,
-        original_score - len(pattern_warnings)
-    )
-
-    # Determine password strength
-    strength = get_strength(score)
-
-    # Calculate estimated password entropy
-    entropy = calculate_entropy(password)
-
-    # Display password strength
-    print(f"\nStrength: {strength} ({score}/6)")
-
-    # Display estimated entropy
-    print(f"Estimated Entropy: {entropy} bits")
-
-    # Display detected patterns
-    if pattern_warnings:
-        print("\nPassword pattern warnings:")
-
-        for warning in pattern_warnings:
-            print("-", warning)
-
-    # Generate improvement suggestions
-    tips = get_tips(password)
-
-    # Display suggestions
-    if tips:
-        print("\nSuggestions to improve your password:")
-
-        for tip in tips:
-            print("-", tip)
-
-    elif not pattern_warnings:
-        print("No tips needed - nice password!")
+    print_report(password)
 
 
-# Run the program only when this file is executed directly
-# This prevents the main program from running during pytest
 if __name__ == "__main__":
     main()
-
-

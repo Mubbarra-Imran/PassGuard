@@ -1,123 +1,101 @@
-# Passguard - Password Strength & Pattern Checker
+# PassGuard – Password Strength & Breach Checker
 
-Passguard is a Python command-line tool that evaluates password strength, estimates password entropy, detects common password patterns, and provides suggestions to improve password security.
+**Week 3: HIBP Pwned Passwords Range API**
 
-The password is hidden while typing and is not stored by the program.
+PassGuard is a Python learning project that checks password strength, estimates entropy, detects common patterns, and checks whether a password appears in the Have I Been Pwned (HIBP) Pwned Passwords dataset.
 
 ## Features
 
-- Password strength evaluation (Weak, Medium, Strong).
-- Password length and character-type checking.
-- Estimated password entropy in bits.
-- Common password word detection using `common.txt`.
-- Keyboard sequence detection.
-- Repeated character detection.
-- Year pattern detection.
-- Warnings for detected password patterns.
-- Suggestions to improve password security.
-- Automated testing using pytest.
+### Week 1
+- Hidden password input using Python's `getpass`.
+- Password strength score out of 6.
+- Weak, Medium and Strong classifications.
+- Suggestions for improving password strength.
+
+### Week 2
+- Entropy estimation using `length × log2(character pool size)`.
+- Common password detection using `common.txt`.
+- Keyboard-sequence detection.
+- Repeated-character detection.
+- Year-pattern detection.
+
+### Week 3
+- SHA-1 hashing using `hashlib`.
+- HIBP Pwned Passwords range API integration.
+- K-anonymity: only the first five characters of the SHA-1 hash are sent.
+- The remaining hash suffix is compared locally.
+- Request timeout and friendly network-error handling.
+- Automated tests using mocked network requests.
+
+## Privacy and security
+
+PassGuard does **not** send the original password or the complete SHA-1 hash to HIBP. The SHA-1 hash is generated locally. Only its first five hexadecimal characters are included in the HTTPS API request. HIBP returns matching hash suffixes, and PassGuard compares the suffix locally.
+
+The request also uses the `Add-Padding: true` header. Entries with a count of zero are ignored by the matching logic.
+
+SHA-1 is used here because it is the hash format required by the HIBP Pwned Passwords range API. It is not being used to store passwords. PassGuard does not save entered passwords.
+
+**Important:** A password not found in this dataset is not guaranteed to be safe or secret. A breached password should not be reused.
 
 ## Requirements
 
-- Python 3.6+
-- pytest (required only for running tests).
+- Python 3.9 or newer
+- Internet connection for a live breach check
+- `requests` and `pytest` Python packages
 
-## Installation & Run
+## Installation
 
-Clone the repository:
-
-```bash
-git clone https://github.com/Mubbarra-Imran/PassGuard.git
-cd PassGuard
-```
-
-Run the program:
+Open a terminal in the project folder and run:
 
 ```bash
-python Passguard.py
+py -m pip install -r requirements.txt
 ```
 
-## Scoring (out of 6)
+If `py` is unavailable, use:
 
-- **Length:** Under 8 characters = 0, 8 to 11 characters = 1, 12 or more characters = 2.
-- **Character types:** +1 each for lowercase letters, uppercase letters, digits, and symbols.
+```bash
+python -m pip install -r requirements.txt
+```
 
-| Score | Strength |
-| ----- | -------- |
-| 0–2   | Weak     |
-| 3–4   | Medium   |
-| 5–6   | Strong   |
+## Run PassGuard
 
-Detected predictable patterns can also reduce the password score.
+```bash
+py Passguard.py
+```
 
-## Entropy Estimation
+Enter a password when prompted. The password is hidden while typing.
 
-Passguard estimates password entropy using the following formula:
+For the internship's required demonstration, enter:
 
 ```text
-Entropy = Password Length × log2(Character Pool Size)
+password
 ```
 
-Entropy is displayed in bits and provides an estimate of password unpredictability.
+The HIBP service should report a positive breach count for this known demonstration password when the service is reachable. The exact count can change as the dataset is updated.
 
-## Password Pattern Detection
+## Run automated tests
 
-Passguard checks for:
+```bash
+py -m pytest -v
+```
 
-- Common password words.
-- Keyboard sequences.
-- Repeated characters.
-- Year patterns.
+All network calls in the tests are mocked, so the test suite does not need an internet connection.
 
-When a predictable pattern is detected, Passguard displays a warning and suggests improvements.
-
-## Example Output
+## Project files
 
 ```text
-========================================
-       PASSGUARD - PASSWORD CHECKER
-========================================
-
-Your typing is hidden for privacy.
-
-Strength: Medium (4/6)
-Estimated Entropy: 85.21 bits
-
-Password pattern warnings:
-- Common password word detected
-- Year pattern detected
-
-Suggestions to improve your password:
-- Avoid common words or passwords.
-- Avoid using a year in your password.
+PassGuard/
+├── Passguard.py
+├── test_Passguard.py
+├── common.txt
+├── requirements.txt
+└── README.md
 ```
 
-## Running Tests
+## API reference
 
-Install pytest if needed:
+- [Have I Been Pwned – Pwned Passwords API documentation](https://haveibeenpwned.com/API/v3#PwnedPasswords)
 
-```bash
-python -m pip install pytest
-```
+## Learning note
 
-Run the automated tests:
-
-```bash
-python -m pytest -v
-```
-
-Passguard currently includes 10 automated test cases covering password strength, entropy calculation, common password detection, pattern detection, and scoring.
-
-## Project Limitations
-
-- Entropy is an estimate, not a guarantee of password security.
-- Pattern detection depends on the implemented rules and the contents of `common.txt`.
-- Passguard does not perform an online check against known breached-password databases.
-
-## Disclaimer
-
-Passguard is an educational cybersecurity project developed for learning password security concepts. Test it using sample passwords, never other people's private passwords.
-
-## Author
-
-**Mubbarra Imran**
+This project is for educational purposes. It demonstrates password-strength checks, hashing, privacy-preserving range queries, HTTP requests, exception handling and unit testing. It is not a replacement for a professional password manager or a complete security audit.
